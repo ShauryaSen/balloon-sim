@@ -169,3 +169,35 @@ def score(truth_twr: np.ndarray, copy_twr: np.ndarray, coast_twr: np.ndarray, dr
     difference = truth_twr - copy_twr
     return {"score": float(ratio(truth_twr, copy_twr, coast_twr)), "low": float(low), "high": float(high),
             "twr_drop": float(difference.mean()), "n": int(len(truth_twr))}
+
+
+REACHES = (0.25, 0.5, 2.0)
+REACH_SIZES_MS = (2.0, 3.5)
+"""The reach test (2026-11-19): is a smooth error corrected better by the readings because it reaches further?
+The fitted GP at fixed size with its sideways and time length scales times each factor (1x is already flown,
+in the errors and readings-on arms), readings off and on. Altitude reach is kept fixed"""
+
+
+def reach_cells(seeds: tuple[int, ...] = tuple(range(32))) -> list[Cell]:
+    """Readings off is the errors arm's form (size in m/s, plain field); on is the readings-on arm's (own K)"""
+    out: list[Cell] = []
+    for seed in seeds:
+        for factor in REACHES:
+            for size in REACH_SIZES_MS:
+                out.append(Cell("mpc", seed, f"gp_fitted:{factor:g}", size, 1.0, BASE_HORIZON_HOURS, "errors"))
+                out.append(Cell("mpc", seed, f"gp_fitted:{factor:g}@{size:g}", 0.0, 1.0, BASE_HORIZON_HOURS, "readings_on"))
+    return out
+
+
+GAP = tuple(f"{field}/{k}/{sigma}" for field in ("forecast", "scaled") for k in ("unit", "level") for sigma in ("onex", "fit"))
+"""The persistence gap (2026-11-19): the real day-old forecast with readings lost about 0.50, the same error
+scaled to 5 m/s 0.41. Every mix of the three things that differ: the field (the record's forecast, or
+persistence_scaled at 5 m/s), K (MEASURED_KERNEL with unit diagonal, or the scaled copy's own with per-level
+variance) and the belief's sigma (1x, a day-old error's size in this record, or the copy kernel's sigma_ms).
+forecast/unit/onex is the readings arm's forecast_measured and scaled/level/fit the readings-on cell: both
+flown again here as checks"""
+GAP_KERNEL = "persistence_scaled@5"
+
+
+def gap_cells(seeds: tuple[int, ...] = tuple(range(32))) -> list[Cell]:
+    return [Cell("mpc", seed, mix, 0.0, 1.0, BASE_HORIZON_HOURS, "gap") for seed in seeds for mix in GAP]
