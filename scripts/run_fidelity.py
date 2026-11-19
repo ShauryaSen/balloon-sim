@@ -9,6 +9,7 @@ level-difference error the primary test ranks the copies by (docs/fidelity-desig
 """
 
 import argparse
+import json
 import shlex
 import sys
 import time
@@ -22,7 +23,7 @@ from balloon_sim import degrade, fleet
 from balloon_sim.belief import KernelBelief, MeasuredKernel, Truth
 from balloon_sim.cells import keys
 from balloon_sim.config import BeliefConfig
-from balloon_sim.fidelity import BASE_HORIZON_HOURS, LAUNCH_BAND, MEASURED_KERNEL, READINGS, Cell, configs
+from balloon_sim.fidelity import BASE_HORIZON_HOURS, LAUNCH_BAND, MEASURED_KERNEL, READINGS, Cell, configs, copy_kernel, split_copy
 from balloon_sim.results import write_rows
 from balloon_sim.wind import load_record
 
@@ -52,13 +53,19 @@ def fly_one(cell: Cell, truth, earlier, one_x: float, out: str) -> None:
         copied = earlier
         kind = cell.copy.removeprefix("forecast_")
         belief = Truth(earlier) if kind == "blind" else KernelBelief(earlier, kind, one_x, BeliefConfig(), MeasuredKernel.load(MEASURED_KERNEL))
+    elif cell.arm == "readings_on":  # a copy corrected by the readings, with the copy's own measured K
+        name, size_ms = split_copy(cell.copy)
+        copied = degrade.copy(name, truth, k_error, BeliefConfig(), size_ms, earlier, LAUNCH_BAND)
+        path = copy_kernel(cell.copy)
+        sigma = json.loads(Path(path).read_text())["sigma_ms"]
+        belief = KernelBelief(copied, "measured", sigma, BeliefConfig(), MeasuredKernel.load(path))
     else:
         copied = degrade.copy(cell.copy, truth, k_error, BeliefConfig(), size_ms, earlier, LAUNCH_BAND)
         belief = Truth(copied)  # readings off: the copy is the whole of what MPC knows, planned on as a plain field
     if cell.controller == "coast":
         controller = fleet.coast(mission)
     else:
-        learns = cell.copy in READINGS and cell.copy != "forecast_blind"
+        learns = (cell.copy in READINGS and cell.copy != "forecast_blind") or cell.arm == "readings_on"
         controller = fleet.mpc(balloon, planner, belief, "station", mission, 0, task_config.n_moves, task_config.arrival_km, learns=learns)
     began = time.perf_counter()
     flight = fleet.fly(balloon, controller, truth, mission, "station", task_config.n_moves, k_fly, task_config.arrival_km)

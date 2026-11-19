@@ -115,6 +115,30 @@ def readings_cells(seeds: tuple[int, ...] = tuple(range(32))) -> list[Cell]:
     return out
 
 
+ON_COPIES = LEVELS + FRAMES + GRID + tuple(f"{m}@{z:g}" for m in ERROR_MODELS for z in ERROR_SIZES_MS)
+"""The readings-on sweep (2026-11-18): every copy the reported sweep and errors arm flew, now with the readings a
+real controller has. "persistence" (the day-old forecast) is not here: it is the readings arm's
+forecast_measured, already flown. The error models carry their size in m/s after the @"""
+COPY_KERNELS = "results/copy-kernels"
+
+
+def copy_kernel(copy: str) -> str:
+    """Where a copy's measured K lives (scripts/fit_measured_kernel.py --keep-variance)"""
+    return f"{COPY_KERNELS}/{copy.replace(':', '-').replace('@', '-')}.json"
+
+
+def split_copy(copy: str) -> tuple[str, float]:
+    """"simplex@2" -> ("simplex", 2.0); "levels:3" -> ("levels:3", 0.0)"""
+    name, _, size = copy.partition("@")
+    return name, float(size) if size else 0.0
+
+
+def readings_on_cells(seeds: tuple[int, ...] = tuple(range(32))) -> list[Cell]:
+    """MPC on every copy with readings on, each copy's belief using its own measured K and error size. The truth
+    and coast are the readings arm's, on the same seeds"""
+    return [Cell("mpc", seed, copy, 0.0, 1.0, BASE_HORIZON_HOURS, "readings_on") for seed in seeds for copy in ON_COPIES]
+
+
 def configs(cell: Cell) -> tuple[BalloonConfig, PlannerConfig, TaskConfig]:
     """The balloon, planner and task a cell flies with"""
     balloon = BalloonConfig(step_hours=STEP_HOURS, substeps=1, climb_cap_km=CLIMB_KM_PER_3H * STEP_HOURS / 3.0 * cell.climb_scale)
