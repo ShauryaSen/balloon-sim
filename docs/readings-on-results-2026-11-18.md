@@ -31,6 +31,10 @@ numbers: `results/readings-on-scores-2026-11-18.json`.
   but not tested directly (e.g. by varying length scale at fixed size).
 - Sideways and time K's are stationary, which copies that keep every k-th grid point or frame are not; the time
   fit is poor for frames of 3-12 h. A better K could shrink those copies' loss further.
-- persistence_scaled at 5 m/s with readings (0.41) is below the readings arm's real day-old forecast (about 0.50
-  on the same launches). The two differ in size (5.00 vs 5.01 m/s), in K (per-level variance kept vs unit
-  diagonal) and in sigma; which matters is not separated.
+- ~~persistence_scaled at 5 m/s with readings (0.41) is below the readings arm's real day-old forecast (about 0.50).~~
+  Corrected 2026-11-19: there was no gap. The real day-old forecast with the measured K loses 0.41 [0.27, 0.54]
+  (`docs/readings-results-2026-11-18.md`); the 0.50 was the assumed kernel's 0.48, misread. Measured anyway, all 8
+  mixes of field (real or scaled to 5 m/s) x K (unit diagonal or per-level variance) x sigma (1x or the copy's
+  own) lose 0.38-0.43, each interval about +/-0.13, and the two re-flown cells reproduce exactly (0.405, 0.414).
+  At this size none of the three matters detectably. Rows: `results/rows-gap-2026-11-19.jsonl`; scores:
+  `results/gap-scores-2026-11-19.json`.
