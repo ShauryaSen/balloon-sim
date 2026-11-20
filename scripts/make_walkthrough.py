@@ -129,6 +129,11 @@ def code_view(seg: dict) -> Image.Image:
                 break
             draw.text((x, y), text, font=mono, fill=shade if (n in highlighted or not highlighted) else _dim(shade))
             x += advance * len(text)
+        if n in seg.get("ul", ()):  # the line being spoken about: a brighter band and an underline under its text
+            raw = "".join(text for text, _ in lines[n - 1])
+            start = X_CODE + 86 + advance * (len(raw) - len(raw.lstrip()))
+            draw.rectangle((start, y + LINE - 5, min(x, W - 20), y + LINE - 2), fill="#ffd866")
+            draw.polygon([(X_CODE + 70, y + 4), (X_CODE + 82, y + 11), (X_CODE + 70, y + 18)], fill="#ffd866")
     if terminal:
         y = bottom
         draw.rectangle((X_SIDE, y, W, H - 26), fill="#181818")
@@ -166,6 +171,12 @@ def image_view(seg: dict) -> Image.Image:
 
 def code(file, top, hl, say, note="", term=None):
     return {"kind": "code", "file": file, "top": top, "hl": hl, "say": say, "note": note, "term": term}
+
+
+def steps(file, top, band, note, *spoken):
+    """One view, spoken a sentence at a time: each (sentence, lines) underlines its lines while it is said"""
+    return [{"kind": "code", "file": file, "top": top, "hl": [band], "say": say, "note": note, "term": None, "ul": tuple(lines), "pad": 0.3}
+            for say, lines in spoken]
 
 
 def img(file, say, box=None, note=""):
@@ -294,44 +305,74 @@ SEGMENTS = [
          "And the reward is two lines. One inside fifty kilometres. Outside, zero point four, halving every hundred kilometres.",
          note="reward: 1 inside 50 km,\nelse 0.4 × 2^(−(d−50)/100)"),
 
-    code("balloon_sim/qrdqn.py", 35, [(37, 56)],
-         "The agent is Q R D Q N dot p y. This config is the Balloon Learning Environment's recipe. Fifty one quantiles. A discount of zero point nine nine three. "
-         "Five step returns. A batch of thirty two. A two million step replay. We changed two things, chosen on validation: three layers of two hundred and fifty six units, "
-         "and a learning rate of five e minus five.", note="BLE's recipe; our 2 changes:\nlayers 3 × 256, learning rate 5e-5"),
-    code("balloon_sim/qrdqn.py", 60, [(72, 82)],
-         "The network is plain. Quantiles runs the layers, and returns fifty one numbers for each of the three actions. Act averages them and takes the arg max.",
-         note="112 → 256 → 256 → 3 × 51\nact = argmax of the mean"),
-    code("balloon_sim/qrdqn.py", 216, [(220, 228)],
-         "This is the loss. The target, on line two twenty six, is the five step reward plus the discounted quantiles from a frozen target network. The network's quantiles are pulled toward it.",
-         note="target = 5-step reward\n+ discount × target network"),
-    code("balloon_sim/qrdqn.py", 245, [(250, 257)],
-         "Vector step is one training step. One hundred and twenty eight balloons choose actions, step in the simulator, and store their transitions in the replay memory.",
-         note="128 balloons per step\n→ 32 gradient updates"),
-    code("balloon_sim/qrdqn.py", 126, [(134, 143)],
-         "Exploration is here. In eighty percent of episodes, four hours of the policy alternate with two hours of a random walk in altitude.",
-         note="80% of episodes:\n4 h policy, 2 h random walk"),
+    *steps("balloon_sim/qrdqn.py", 35, (37, 56), "BLE's recipe; our 2 changes:\nlayers 3 × 256, learning rate 5e-5",
+           ("The agent is Q R D Q N dot p y. This config is the Balloon Learning Environment's recipe.", [37]),
+           ("Fifty one quantiles per action.", [40]),
+           ("A discount of zero point nine nine three.", [41]),
+           ("Five step returns.", [42]),
+           ("A batch of thirty two.", [45]),
+           ("A two million step replay memory.", [46]),
+           ("One update for every four transitions, and a target network refreshed every hundred updates.", [47, 48]),
+           ("We changed two things, chosen on validation. First, the network: three layers, with two hundred and fifty six hidden units.", [38, 39]),
+           ("Second, the learning rate: five e minus five. The values on screen are the defaults, which are B L E's. Our runs override them from the command line.", [43]),
+           ("These are the exploration settings: eighty percent of episodes, eighty steps of policy, then forty steps of random walk.", [51, 52, 53]),
+           ("And one hundred and twenty eight balloons fly in parallel.", [56])),
+    *steps("balloon_sim/qrdqn.py", 60, (62, 82), "112 → 256 → 256 → 3 × 51\nact = argmax of the mean",
+           ("The network is plain. This line sets the layer sizes: the observation, then the hidden layers, then three actions times fifty one quantiles.", [64]),
+           ("Quantiles runs each layer, with a ReLU in between.", [75, 76]),
+           ("And reshapes the output to three actions by fifty one quantiles.", [78]),
+           ("Act takes the mean over the fifty one quantiles, then the arg max over the three actions. That is the whole policy.", [82])),
+    *steps("balloon_sim/qrdqn.py", 216, (220, 228), "target = 5-step reward\n+ discount × target network",
+           ("This is the loss. Theta is the network's fifty one quantiles, for the action that was actually taken.", [222]),
+           ("Next q is the frozen target network's quantiles, five steps later.", [223]),
+           ("Best is the target network's best action there, and bootstrap is its quantiles for that action.", [224, 225]),
+           ("The goal is the five step reward, plus the discount times those quantiles.", [226]),
+           ("And the quantile Huber loss pulls theta toward the goal.", [227, 228])),
+    *steps("balloon_sim/qrdqn.py", 245, (247, 273), "128 balloons per step\n→ 32 gradient updates",
+           ("Vector step is one training step. The policy picks an action for each of the one hundred and twenty eight balloons.", [250]),
+           ("The explorer may replace it with a random walk action.", [251]),
+           ("All the balloons step in the simulator.", [252]),
+           ("Their transitions go into the replay memory.", [253]),
+           ("Episodes that finished restart from a new training launch.", [254, 255, 256]),
+           ("Then, once the warm up is over, it runs thirty two gradient updates.", [259, 269])),
+    *steps("balloon_sim/qrdqn.py", 124, (126, 143), "80% of episodes:\n4 h policy, 2 h random walk",
+           ("This is exploration. At the start of an episode, it decides whether that episode explores at all. Eighty percent do.", [128]),
+           ("Each step, a phase clock advances, and the phase switches when it is due: eighty steps of policy, then forty of the walk.", [134, 135, 136, 137]),
+           ("During the walk, a target pressure drifts by random steps.", [140]),
+           ("The balloon goes up or down toward that target.", [142]),
+           ("And the last line returns the walk's action when exploring, and the policy's action otherwise.", [143])),
 
-    code("scripts/train_qrdqn.py", 63, [(68, 70)],
-         "Train Q R D Q N dot p y ties it together. Three separate sets of launches: two thousand and forty eight for training, sixty four for validation, and the thirty two test launches.",
-         note="train 2,048 / validate 64 / test 32\nseeds never overlap"),
-    code("scripts/train_qrdqn.py", 63, [(72, 76)],
-         "And these five lines are the fidelity experiment for R L. With the copy flag, the training wind is the copy. "
-         "Its forecast is the copy with the real forecast error laid on top, so only the wind differs between copies.",
-         note="--copy: train inside the wrong wind\nsame forecast error in every copy"),
-    code("scripts/train_qrdqn.py", 63, [(88, 94)],
-         "During training, every twenty thousand steps, it flies the validation launches inside the copy, and keeps the best weights.",
-         note="checkpoint chosen inside the copy,\nas someone with only the simulator would"),
-    code("scripts/train_qrdqn.py", 72, [(102, 104)],
-         "At the end, line one oh two, those best weights fly the thirty two test launches, in the real wind, with the real forecast. That is the number that goes into figure two.",
-         note="test: real wind, real forecast\n→ test.json"),
-    code("results/qrdqn/sweep/sweep.sh", 1, [(13, 21)],
-         "The R L sweep ran from this script on the cluster's G P Us. Thirty five training winds times five seeds. Each run is three hundred and twelve thousand five hundred steps "
-         "of one hundred and twenty eight balloons, which is forty million transitions.", note="35 winds × 5 seeds = 175 runs\n312,500 × 128 = 40 million steps each"),
-    code("scripts/score_fidelity_on.py", 54, [(62, 73)],
-         "The same scoring script handles R L. Its reference, on line sixty three, is R L trained on the true wind. Each copy's score averages the policies over their seeds.",
-         note="RL's reference = RL trained on the truth\n(results/qrdqn/r2-C1..5)"),
-    code("scripts/plot_rl_vs_mpc.py", 16, [(23, 26)],
-         "And plot R L versus M P C draws figure two from the two results files.", note="figure 2 = plot_rl_vs_mpc.py"),
+    *steps("scripts/train_qrdqn.py", 63, (65, 70), "train 2,048 / validate 64 / test 32\nseeds never overlap",
+           ("Train Q R D Q N dot p y ties it together. This line loads the true wind and its day old forecast.", [65]),
+           ("This one builds the environment, with the measured kernel and the forecast's error size.", [67]),
+           ("Then three sets of launches. Two thousand and forty eight for training.", [68]),
+           ("Sixty four for validation.", [69]),
+           ("And the thirty two test launches, the same ones M P C flew.", [70])),
+    *steps("scripts/train_qrdqn.py", 63, (72, 78), "--copy: train inside the wrong wind\nsame forecast error in every copy",
+           ("These lines are the fidelity experiment for R L. If the copy flag is set,", [73]),
+           ("the training wind becomes the copy.", [75]),
+           ("And its forecast is the copy, minus the real forecast error. So the forecast error is the same in every copy, and only the wind differs.", [76]),
+           ("Training then runs inside that simulated wind and forecast.", [78])),
+    *steps("scripts/train_qrdqn.py", 63, (84, 97), "checkpoint chosen inside the copy,\nas someone with only the simulator would",
+           ("The training loop runs in chunks.", [84, 85]),
+           ("Every twenty thousand steps, it flies the validation launches, inside the copy.", [88, 89]),
+           ("With a copy, it also logs validation in the real wind. But that number chooses nothing.", [91, 92]),
+           ("And it keeps the weights with the best validation score.", [93, 94])),
+    *steps("scripts/train_qrdqn.py", 72, (99, 105), "test: real wind, real forecast\n→ test.json",
+           ("At the end, the best weights fly the thirty two test launches. Notice the arguments: truth and forecast. The real ones, not the copy.", [102]),
+           ("The score for each launch is written to test dot jay son. That is what goes into figure two.", [103, 104])),
+    *steps("results/qrdqn/sweep/sweep.sh", 1, (8, 21), "35 winds × 5 seeds = 175 runs\n312,500 × 128 = 40 million steps each",
+           ("The R L sweep ran from this script, on the cluster's G P Us, as a Slurm array.", [8]),
+           ("Each task reads its seed and its copy from a list of one hundred and seventy five runs.", [14, 16]),
+           ("And launches training: three hundred and twelve thousand five hundred steps of one hundred and twenty eight balloons, which is forty million transitions.", [19, 20]),
+           ("With our overrides: the learning rate, three layers, and two hundred and fifty six units.", [21])),
+    *steps("scripts/score_fidelity_on.py", 54, (62, 73), "RL's reference = RL trained on the truth\n(results/qrdqn/r2-C1..5)",
+           ("The same scoring script handles R L. Coast is the floor, as before.", [62]),
+           ("The reference is R L trained on the true wind, averaged over its five seeds.", [63]),
+           ("Each copy's runs are collected from their test files.", [65, 66, 67]),
+           ("And the score compares the copy's average policy with that reference.", [72])),
+    *steps("scripts/plot_rl_vs_mpc.py", 16, (23, 26), "figure 2 = plot_rl_vs_mpc.py",
+           ("And plot R L versus M P C draws figure two, from the two results files.", [23, 24])),
     img(FIG2, "So, to summarise where everything lives. Figure one comes from run fidelity, with the readings on arm. Figure two adds train Q R D Q N, with the copy flag. "
               "The observation is in station env, in observe. The readings are in kernel belief for M P C, and in column for R L. The kernel comes from measure error covariance. "
               "And every number comes out of score fidelity on.",
@@ -351,8 +392,8 @@ def render(job: tuple[int, str, str]) -> str:
         audio = f"{work}/{index:02d}.aiff"
         subprocess.run(["say", "-v", voice, "-o", audio, seg["say"]], check=True)
     seconds = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", audio], capture_output=True, text=True, check=True).stdout)
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-framerate", "10", "-i", still, "-i", audio, "-af", "adelay=250|250,apad",
-                    "-t", f"{seconds + 0.75:.2f}", "-c:v", "libx264", "-tune", "stillimage", "-pix_fmt", "yuv420p", "-r", "10", "-c:a", "aac", "-b:a", "128k",
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-framerate", "10", "-i", still, "-i", audio, "-af", f"adelay={100 if 'pad' in seg else 250}:all=1,apad",
+                    "-t", f"{seconds + seg.get('pad', 0.75):.2f}", "-c:v", "libx264", "-tune", "stillimage", "-pix_fmt", "yuv420p", "-r", "10", "-c:a", "aac", "-b:a", "128k",
                     "-ar", "44100", "-ac", "1", out], check=True)
     return out
 
