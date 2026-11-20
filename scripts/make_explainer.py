@@ -1,6 +1,6 @@
 """A narrated explainer video of the fidelity experiment: balloon, task, score, MPC, forecast error, readings, RL, results
 
-    uv run scripts/make_explainer.py --out video/explainer.mp4 --voice Samantha
+    uv run scripts/make_explainer.py --out video/explainer.mp4 --voice kokoro:af_heart   (or a macOS voice: Samantha)
 
 Each scene is a narration (macOS `say`) and a drawing function of time; a scene lasts as long as its narration.
 The flight tracks, wind arrows and error textures are illustrations, not simulator output. The numbers, the
@@ -526,7 +526,12 @@ def render(job: tuple[int, str, str, int]) -> str:
     index, work, voice, rate = job
     draw, text = SCENES[index]
     audio, video, out = f"{work}/{index}.aiff", f"{work}/{index}-silent.mp4", f"{work}/{index}.mp4"
-    subprocess.run(["say", "-v", voice, "-r", str(rate), "-o", audio, text], check=True)
+    if voice.startswith("kokoro:"):  # a local neural voice, scripts/kokoro_say.py
+        audio = f"{work}/{index}.wav"
+        subprocess.run(["uv", "run", "--no-project", "--python", "3.12", "--with", "kokoro-onnx", "--with", "soundfile", "python",
+                        str(ROOT / "scripts/kokoro_say.py"), voice.removeprefix("kokoro:"), audio, text, f"{rate / 172:.2f}"], check=True)
+    else:
+        subprocess.run(["say", "-v", voice, "-r", str(rate), "-o", audio, text], check=True)
     seconds = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", audio],
                                    capture_output=True, text=True, check=True).stdout)
     T = seconds + 1.0
