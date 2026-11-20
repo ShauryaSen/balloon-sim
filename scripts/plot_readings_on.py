@@ -32,13 +32,16 @@ def main() -> None:
         ax.set_title(title)
     ax = axes[3]
     sizes = (0.5, 1, 2, 3.5, 5)
-    for model, marker in (("simplex", "o"), ("gp_ble", "s"), ("gp_fitted", "^"), ("persistence_scaled", "D")):
-        for key, colour, ls in (("off", OFF, "--"), ("on", ON, "-")):
-            ax.plot(sizes, [rows[f"{model}@{z:g}"][key]["score"] for z in sizes], ls, marker=marker, color=colour, ms=5,
+    models = (("simplex", "o", "#E69F00"), ("gp_ble", "s", "#56B4E9"), ("gp_fitted", "^", "#009E73"), ("persistence_scaled", "D", "#CC79A7"))
+    for model, marker, colour in models:  # one colour per model (Okabe-Ito, colour-blind safe); dashed off, solid on
+        for key, ls, alpha in (("off", "--", 0.55), ("on", "-", 1.0)):
+            ax.plot(sizes, [rows[f"{model}@{z:g}"][key]["score"] for z in sizes], ls, marker=marker, color=colour, ms=5, alpha=alpha,
                     label=f"{model.replace('_', ' ')}" if key == "on" else None)
+    ax.plot([], [], "k-", label="readings on")
+    ax.plot([], [], "k--", alpha=0.55, label="readings off")
     ax.set_xlabel("Error size (m/s RMS)")
-    ax.set_title("Error models (grey: off, blue: on)")
-    ax.legend(fontsize=8, loc="lower right")
+    ax.set_title("Error models (dashed: off, solid: on)")
+    ax.legend(fontsize=8, loc="upper left")
     axes[0].set_ylabel("Control lost (0 none, 1 = coast)")
     axes[0].legend(loc="upper left")
     for ax in axes:
