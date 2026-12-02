@@ -55,7 +55,7 @@ def main() -> None:
     axes[0].legend(loc="upper left", frameon=False, fontsize=9.5)
     fig.suptitle("How much control a wrong wind model costs: MPC vs RL", fontsize=14, fontweight="bold", x=0.01, ha="left", y=0.99)
     fig.text(0.01, 0.905, "Station keeping, 32 launches. MPC plans on the copy; RL trains in the copy and flies the real wind. "
-             "Bars: 95% intervals over launches. RL: mean of 3-5 training seeds.", fontsize=9.5, color="#555")
+             "Bars: 95% intervals over launches. RL: mean of 5 training seeds.", fontsize=9.5, color="#555")
     fig.tight_layout(rect=(0, 0, 1, 0.9))
     fig.savefig(a.out, dpi=170)
     print(f"wrote {a.out}")
