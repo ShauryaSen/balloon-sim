@@ -4,8 +4,7 @@
 
 Plain TWR50, the field's own score (BLE, Pasetsky et al.): the share of the 48 h the balloon spends within 50 km of
 its station, mean over the 32 test launches, with a 95% bootstrap interval over launches. Every flight is flown in
-the true wind; what changes is the wind the controller plans on (MPC) or trained in (RL). Reference lines: each
-controller given the true wind, and coast (never steers). The error-model panels show the real error (the wind 24 h
+the true wind; what changes is the wind the controller plans on (MPC) or trained in (RL). The error-model panels show the real error (the wind 24 h
 earlier, scaled) and BLE's simplex noise; the two GPs are left to the backup figures.
 """
 
@@ -71,10 +70,6 @@ def main() -> None:
                 stats = [interval(series[key](c)) for c in copies]
                 ax.errorbar(x + dx, [m for m, _, _ in stats], yerr=[[m - lo for m, lo, _ in stats], [hi - m for m, _, hi in stats]],
                             fmt="o" + ls, color=colour, lw=2.2, ms=6, elinewidth=1.1, label=label, alpha=0.8 if key == "off" else 1)
-            ax.axhline(reference["mpc"], color=MPC, lw=1.2, ls=":", label=f"MPC given the true wind ({reference['mpc']:.2f})")
-            if "rl" in keys:
-                ax.axhline(reference["rl"], color=RL, lw=1.2, ls=":", label=f"RL trained on the true wind ({reference['rl']:.2f})")
-            ax.axhline(reference["coast"], color=COAST, lw=1.2, ls=":", label=f"coast, never steers ({reference['coast']:.2f})")
             ax.set_xticks(x, labels)
             ax.set_title(title, fontsize=11)
             ax.grid(alpha=0.25)
