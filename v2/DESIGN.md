@@ -161,8 +161,14 @@ Training never sees a test launch. Test results compare with every sweep result 
   can't run inside jit. `rl.training_missions` and `qrdqn.missions` pool launches for the same reason.
 - `gym.make(..., launches=256)` sets the pool size; `test=True` uses the test seeds.
 
-**6.3 Every episode starts at hour 0 of the record** (`TaskConfig.start_hours`). Episodes differ by place,
-not date. This is a limit of the simulator's task drawing (assumed fine for now; noted in 10).
+**6.3 Each launch starts at its own time in the record** (`records.start_hours`, 2026-12-02). The seed alone
+fixes the start: a frame drawn uniformly between 24 h after the record's first frame (so a persistence forecast
+has its history) and the last start that leaves the episode plus 12 h (the reference MPC's furthest look past its
+last step) inside the record. `env.launch_config` sets `TaskConfig.start_hours` per launch before the
+simulator's own `draw_mission`, so nothing in `sim/` changed: the simulator already carries time in each
+balloon's state, and the GP forecast error is continuous in time (checked: an MPC flight starting at hour 60
+flies and scores). `make_task(..., starts="zero")` puts every launch at hour 0, as every sweep did, and the
+"sweep" split uses it, so balloongym's numbers can be checked against the sweeps' rows.
 
 ## 7. Benchmark scoring
 
@@ -237,22 +243,24 @@ forecast. Real records carry a true earlier field.
 
 ## 10. Known limits and open questions
 
-- **Nothing has run on ERA5 yet.** No record is on the laptop. The first runs go on Unicorn.
+- **Nothing has run on ERA5 yet.** The records are built on Unicorn (12.2); the first runs go there.
 - **No real training runs yet.** PPO and QR-DQN are only tested for a few steps.
-- **Episodes all start at record hour 0** (6.3). For a benchmark, start times should vary across the record,
-  and train and test should use different dates. This needs a jittable or pooled draw over start times.
 - **The measured kernel was fitted in the tropics** and is used wherever station keeping launches (it launches
   in the tropics, so fine for now).
 - **The physics is kinematic only:** no power, battery or day-night cycle (DESIGN 57 dropped BLE's power
   features).
 - **Station keeping has no fleet version** (2.2).
-- **The benchmark settings from the plan** (forecast shift, wind transfer, region and season) aren't defined as
-  code yet. Each needs held-out ERA5 dates or regions.
+- **Two of the plan's five settings are not in `protocol` yet:** wind transfer (needs a generated-wind
+  record: our generator's or BLE's VAE) and region (train in the tropics, test at mid-latitudes; station keeping
+  launches only within 10 degrees of the equator now).
 - **Speed:** the reference MPC takes 10–20 s a flight on CPU. A full 32-launch reference table per task wants
   the cluster.
 
 ## 11. Testing
 
+- `tests/test_runs.py`: launches start at the seed's time and inside the record; the record builder on a fake
+  ARCO store writes records the simulator loads, value for value; the plan pairs training with evaluation and
+  writes no file twice.
 - `tests/test_balloongym.py` (18 tests):
   - equivalence with the simulator: fleet return against `fleet.fly`, the first observation against
     `rl.episode`, station steps against `station_env`;
@@ -264,3 +272,44 @@ forecast. Real records carry a true earlier field.
 - `tests/sim/`: the simulator's own 127 tests, run against the copy.
 
 See also `README.md` (how to use it) and `../docs/benchmark-paper-plan-2026-11-19.md` (what the paper needs).
+
+## 12. Runs
+
+**12.1 One plan, `balloongym/protocol.py`.** It lists every job of the benchmark: the reference controllers on
+every test launch, the policies trained (5 seeds each), and each policy's evaluation. `scripts/submit.py` turns it
+into Slurm arrays and nothing else decides what runs. Settings (the plan's, each changing one thing):
+
+| setting | trained on | scored on | what |
+|---|---|---|---|
+| control | train month | test month | every task, every reference, PPO and QR-DQN |
+| season | train month | season month | the same policies and references, opposite season |
+| forecast_shift | train month, error 0.64 m/s | test month, error 3.2 m/s | PPO trained on about BLE's error size |
+| fleet | train month, 4 balloons | test month | fleet tasks; coast, MPC, hindsight, PPO |
+
+0.64 m/s is a fifth of the day-old error, from the fidelity results' "about five times better" (assumed close
+enough; the fidelity sweep did not measure BLE's simplex size in m/s on the fleet tasks' error model).
+
+**12.2 Records: ARCO ERA5, model levels 49 to 66** (`balloongym/era5.py`, `scripts/make_record.py`), the levels
+the project's generator and every record so far use. Altitude per level is the standard-atmosphere height at a
+standard surface pressure (L137 a, b; the ISO 2533 layer `sim.degrade.pressure_pa` uses): 20.22 to 14.33 km,
+the synthetic field's band. Two records a month from the same download: tropics (30S to 30N, 18 levels,
+hourly) for station keeping, global (80S to 80N, every third level, 3-hourly) for the fleet tasks. ERA5's own
+points every 2 degrees, not averages. Each record carries the day before its month.
+Not checked against the sweeps' records (the July 2021 records and their builder are on Unicorn only): the
+sweeps' global record is described as 14.8 to 20.2 km at six levels (DESIGN 32 of balloon_sim); this one's six
+are 15.0 to 20.2 km. `--split sweep` flies the old records for a direct comparison.
+
+**12.3 Splits: train July 2021, test July 2022, season January 2022** (`records.PERIODS`). Test is a year after
+train in the same season, so the control setting tests new weather, not a new season. July 2021 also holds the
+sweeps' 10 days, so training sees the weather every sweep flew; nothing is scored there.
+
+**12.4 One job per reference flight, one per policy evaluation.** An MPC flight takes 10 s to minutes and
+hindsight more, so the 1,952 reference flights are separate array tasks: a failure costs one row, and a time
+limit per controller (`protocol.MINUTES`) keeps short ones from waiting behind long ones. Each job writes its
+rows to its own file, renamed into place when whole, so a file that exists is complete (`--resubmit` relies on
+it). Learned-policy evaluation is one job per policy: training task i and evaluation task i are paired with
+`aftercorr`.
+
+**12.5 Smoke first.** `run_all.sh check` submits the same plan small (2 launches, 2 policy seeds, 2 PPO
+iterations, 1,000 QR-DQN steps) through Slurm, and `run_all.sh submit` refuses to submit the full run until
+every smoke job wrote its output. `submit.py --smoke --wind synthetic --local` runs the pipeline on a laptop.

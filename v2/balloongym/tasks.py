@@ -40,6 +40,12 @@ class Task:
     balloon: BalloonConfig
     planner: PlannerConfig  # the reference MPC's
     belief: BeliefConfig  # the forecast error (fleet tasks); its sigma is the error's size
+    starts: str = "spread"  # "spread": each launch starts at its own time in the record (records.start_hours);
+    # "zero": every launch at the record's first hour, as every sweep flew
+
+    @property
+    def episode_hours(self) -> float:
+        return self.task.n_moves * self.balloon.step_hours
 
     @property
     def n_balloons(self) -> int:
@@ -54,17 +60,20 @@ class Task:
         return self.task.arrival_km
 
 
-def make_task(name: str, n_balloons: int = 1, sigma_ms: float | None = None, **task_overrides) -> Task:
+def make_task(name: str, n_balloons: int = 1, sigma_ms: float | None = None, starts: str = "spread", **task_overrides) -> Task:
     """A benchmark task. `sigma_ms` sets the fleet tasks' forecast error (default 3.2 m/s, a day-old forecast).
-    Any simulator TaskConfig field can be overridden, e.g. distance_km=1000 or n_moves=80."""
+    `starts` is "spread" (each launch at its own time in the record) or "zero" (all at the record's first hour,
+    as the sweeps). Any simulator TaskConfig field can be overridden, e.g. distance_km=1000 or n_moves=80."""
     if name not in TASKS:
         raise ValueError(f"task {name!r} is not one of {TASKS}")
+    if starts not in ("spread", "zero"):
+        raise ValueError("starts is 'spread' or 'zero'")
     belief = BeliefConfig() if sigma_ms is None else dataclasses.replace(BeliefConfig(), sigma=sigma_ms)
     if name == "station_keeping":
         if n_balloons != 1:
             raise ValueError("station keeping is one balloon (BLE's form); fleets are on the other tasks")
         balloon, planner, task = fidelity.configs(fidelity.Cell("mpc", 0, "truth", 0.0, 1.0, fidelity.BASE_HORIZON_HOURS, "base"))
-        return Task(name, "station", dataclasses.replace(task, **task_overrides), balloon, planner, belief)
+        return Task(name, "station", dataclasses.replace(task, **task_overrides), balloon, planner, belief, starts)
     task = TaskConfig(objective=OBJECTIVE[name], n_agents=n_balloons)
     planner = PlannerConfig(horizon=FLEET_HORIZON)
-    return Task(name, OBJECTIVE[name], dataclasses.replace(task, **task_overrides), BalloonConfig(), planner, belief)
+    return Task(name, OBJECTIVE[name], dataclasses.replace(task, **task_overrides), BalloonConfig(), planner, belief, starts)

@@ -19,6 +19,7 @@ Keyword arguments to gym.make:
                  (0 up, 1 stay, 2 down, as station keeping)
     launches     how many training launches reset() draws from (default 256)
     test         reset() draws from the 32 test launches instead (for evaluating, not training)
+    starts       "spread" (default: each launch at its own time in the record) or "zero" (all at hour 0, as the sweeps)
     task_kwargs  overrides of the task's settings, e.g. {"distance_km": 1000, "n_moves": 30}
 
 One balloon gets a flat observation; a fleet gets (n_balloons, obs_size), one row per balloon.
@@ -70,10 +71,11 @@ class BalloonGymEnv(gym.Env):
         action: str = "continuous",
         launches: int = 256,
         test: bool = False,
+        starts: str = "spread",
         task_kwargs: dict[str, Any] | None = None,
         render_mode: str | None = None,
     ):
-        self.task = make_task(task, n_balloons=n_balloons, sigma_ms=sigma_ms, **(task_kwargs or {}))
+        self.task = make_task(task, n_balloons=n_balloons, sigma_ms=sigma_ms, starts=starts, **(task_kwargs or {}))
         self.wind = wind if isinstance(wind, winds.Wind) else _cached_wind(wind, wind_seed)
         seeds = TEST_SEEDS if test else tuple(range(TRAIN_SEED_OFFSET, TRAIN_SEED_OFFSET + launches))
         if isinstance(wind, winds.Wind):

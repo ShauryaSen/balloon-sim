@@ -28,7 +28,7 @@ Station keeping is in BLE's form: Pasetsky et al.'s control setup, and BLE's obs
 ## Install
 
 ```bash
-pip install -e ".[dev]"      # from this folder
+pip install -e ".[dev]"      # from this folder; add ",records" to build ERA5 records, ",gpu" for CUDA
 pytest                       # balloongym's tests, then the simulator's own (tests/sim)
 ```
 
@@ -51,7 +51,7 @@ print(info)  # {"cost_km": ..., "score": ...}
 
 | argument | default | |
 |---|---|---|
-| `wind` | `"synthetic"` | or a path to an ERA5 `.npz` record, or a `balloongym.Wind` |
+| `wind` | `"synthetic"` | or a path to an ERA5 `.npz` record (`scripts/make_record.py`), or a `balloongym.Wind` |
 | `n_balloons` | `1` | fleet tasks only |
 | `sigma_ms` | `3.2` | the forecast error's size on the fleet tasks, m/s per component (3.2 is a day-old forecast) |
 | `learns` | `True` | whether the belief takes the balloons' readings |
@@ -59,6 +59,7 @@ print(info)  # {"cost_km": ..., "score": ...}
 | `action` | `"continuous"` | fleet tasks: a climb in [-1, 1] of the cap, or `"discrete"` (0 up, 1 stay, 2 down) |
 | `launches` | `256` | training launches `reset()` draws from (seeds 100,000 up) |
 | `test` | `False` | draw from the 32 test launches instead |
+| `starts` | `"spread"` | each launch at its own time in the record; `"zero"`: all at hour 0, as the sweeps |
 | `task_kwargs` | | any simulator `TaskConfig` field, e.g. `{"distance_km": 1000, "n_moves": 30}` |
 
 ## The forecast and the belief
@@ -107,6 +108,7 @@ error and flight are the same for every controller, and results compare with the
 |---|---|
 | `coast` | never changes altitude (the floor) |
 | `fixed_plan` | plans the whole flight once on the forecast, then flies it blind |
+| `greedy` | the same MPC looking only 3 h ahead |
 | `mpc` | the sweep's MPC (Myles's planner): replans on the belief, the forecast corrected by readings |
 | `mpc_blind` | the same, readings set aside |
 | `mpc_truth` | the same planner on the true wind |
@@ -116,6 +118,29 @@ error and flight are the same for every controller, and results compare with the
 
 `value` is what the benchmark ranks on, higher better: TWR50 for station keeping, minus the summed cost (km)
 for the fleet tasks.
+
+## Wind records and splits
+
+`scripts/make_record.py --month 2021-07` builds a month of ERA5 (model levels 49 to 66, from Google's public
+ARCO copy) into `$BALLOONGYM_RECORDS`: a tropical record for station keeping and a global one for the fleet tasks.
+The benchmark's splits are months (`balloongym.records.PERIODS`): train July 2021, test July 2022, season January
+2022. Every launch starts at its own time in the month, fixed by its seed, so every controller flies the same
+launch at the same time.
+
+```bash
+python scripts/evaluate.py --task reach --controller mpc --split test --seeds 0-31
+```
+
+## Running the whole benchmark
+
+`balloongym/protocol.py` lists every run: the reference controllers on every test launch, PPO and QR-DQN over 5
+seeds, and the settings (control, season, forecast shift, fleet). `scripts/submit.py` sends it to Slurm, and
+`scripts/summarise.py` turns the rows into tables. On Unicorn, follow `UNICORN.md`. On a laptop, the whole pipeline
+runs small on synthetic wind:
+
+```bash
+python scripts/submit.py --smoke --wind synthetic --local --settings control
+```
 
 ## Training
 

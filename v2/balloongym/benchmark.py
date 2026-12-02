@@ -15,11 +15,14 @@ Controllers (balloongym.sim.fleet unless noted):
     mpc_blind    the same, readings set aside: plans on the forecast alone
     mpc_truth    plans on the true wind with the same horizon: what MPC would do with a perfect forecast
     hindsight    knows the true wind and plans the whole remaining flight every move: the ceiling (fleet tasks)
+    greedy       MPC that looks only 3 h ahead (one move on the fleet tasks; balloongym.sim.fidelity.GREEDY_HOURS),
+                 on the same belief and readings, replanning as often
     ppo          a trained PPO policy (balloongym.sim.rl.controller), acting on its mean; pass params=
     qrdqn        a trained QR-DQN policy (station keeping, balloongym.sim.qrdqn.evaluate); pass params=
 
-Each launch uses the sweeps' keys for its seed (balloongym.sim.cells.keys), so launch, forecast error and flight
-are the same for every controller, and results compare with every sweep result on the same seeds.
+Each launch uses the sweeps' keys for its seed (balloongym.sim.cells.keys) and starts at the seed's own time in
+the record (balloongym.records.start_hours), so launch, start, forecast error and flight are the same for every
+controller. With starts="zero" every launch is at hour 0, as the sweeps, and results compare with their rows.
 
 `value`: what the benchmark ranks on, higher better: time within 50 km for station keeping, minus the summed
 cost (km) for the fleet tasks. The normalized score is (agent - coast) / (reference - coast) on it, a ratio of
@@ -28,25 +31,33 @@ means over the launches (as balloongym.sim.fidelity.score).
 
 from __future__ import annotations
 
+import dataclasses
 import time
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-from balloongym.env import MEASURED_KERNEL, TEST_SEEDS, StationEnv
+from balloongym.env import MEASURED_KERNEL, TEST_SEEDS, StationEnv, draw_mission_for, missions_for
 from balloongym.sim import fleet, qrdqn, rl
 from balloongym.sim.belief import GPBelief, KernelBelief, MeasuredKernel, Truth, forecast
 from balloongym.sim.cells import keys
 from balloongym.sim.config import BeliefConfig
-from balloongym.sim.qrdqn import missions as station_missions
+from balloongym.sim.fidelity import GREEDY_HOURS
 from balloongym.tasks import Task
 from balloongym.wind import Wind
 
-CONTROLLERS = ("coast", "fixed_plan", "mpc", "mpc_blind", "mpc_truth", "hindsight", "ppo", "qrdqn")
+CONTROLLERS = ("coast", "greedy", "fixed_plan", "mpc", "mpc_blind", "mpc_truth", "hindsight", "ppo", "qrdqn")
+
+
+def greedy(task: Task) -> Task:
+    """The task with its reference MPC's horizon cut to 3 h"""
+    return dataclasses.replace(task, planner=dataclasses.replace(task.planner, horizon=max(1, round(GREEDY_HOURS / task.balloon.step_hours))))
 
 
 def _controller(task: Task, wind: Wind, name: str, mission, k_noise, params=None, policy_spec=None):
+    if name == "greedy":
+        return _controller(greedy(task), wind, "mpc", mission, k_noise)
     t = task
     truth = wind.truth
     if name == "coast":
@@ -76,13 +87,14 @@ def _controller(task: Task, wind: Wind, name: str, mission, k_noise, params=None
 def evaluate(task: Task, wind: Wind, controller: str, seeds=TEST_SEEDS, params=None, policy_spec=None, qr_config=None,
              log=None) -> dict[str, np.ndarray]:
     """Fly `controller` on each test launch. Returns per-launch arrays: value (higher better), cost_km, score
-    (the task's own: time within the radius, balloons arrived, points visited, or final km from launch), seconds"""
+    (the task's own: time within the radius, balloons arrived, points visited, or final km from launch),
+    start_hours (when in the record the launch started), seconds"""
     if controller == "qrdqn":
         return _evaluate_qrdqn(task, wind, params, seeds, qr_config or qrdqn.QRConfig())
-    out = {"value": [], "cost_km": [], "score": [], "seconds": []}
+    out = {"value": [], "cost_km": [], "score": [], "start_hours": [], "seconds": []}
     for seed in seeds:
-        k_task, k_noise, k_fly = keys(int(seed))
-        mission, _ = fleet.draw_mission(task.task, k_task, wind.truth)
+        _, k_noise, k_fly = keys(int(seed))
+        mission = draw_mission_for(task, wind.truth, int(seed))
         c = _controller(task, wind, controller, mission, k_noise, params, policy_spec)
         began = time.perf_counter()
         f = fleet.fly(task.balloon, c, wind.truth, mission, task.objective, task.n_moves, k_fly, task.radius_km)
@@ -92,6 +104,7 @@ def evaluate(task: Task, wind: Wind, controller: str, seeds=TEST_SEEDS, params=N
         out["cost_km"].append(cost)
         out["score"].append(float(score))
         out["value"].append(float(f.covered_fraction) if task.objective == "station" else -cost)
+        out["start_hours"].append(float(mission.starts.hours[0]))
         out["seconds"].append(time.perf_counter() - began)
         if log:
             log(f"{task.name} {controller} seed {seed}: cost {cost:.0f} km, score {float(score):.3f}")
@@ -102,9 +115,11 @@ def _evaluate_qrdqn(task: Task, wind: Wind, params, seeds, c: qrdqn.QRConfig) ->
     if task.name != "station_keeping":
         raise ValueError("QR-DQN is trained and scored on station keeping")
     env = StationEnv.build(task, wind)
-    m = station_missions(task.task, wind.truth, seeds)
+    m = missions_for(task, wind, seeds)
+    began = time.perf_counter()
     twr = np.asarray(qrdqn.evaluate(jax.tree.map(jnp.asarray, params), c, env.config, wind.truth, wind.earlier, m))
-    return {"value": twr, "score": twr, "cost_km": np.full(len(twr), np.nan), "seconds": np.zeros(len(twr))}
+    seconds = np.full(len(twr), (time.perf_counter() - began) / len(twr))
+    return {"value": twr, "score": twr, "cost_km": np.full(len(twr), np.nan), "start_hours": np.asarray(m.start.hours), "seconds": seconds}
 
 
 def normalized(agent: dict, floor: dict, reference: dict) -> float:

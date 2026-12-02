@@ -17,6 +17,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
 gpu = ["jax[cuda12]"]
+records = ["xarray", "zarr>=3", "gcsfs"]  # scripts/make_record.py: ERA5 from ARCO
 
 [build-system]
 requires = ["hatchling"]

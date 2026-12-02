@@ -32,16 +32,20 @@ come from the persistence forecast corrected by the latest 48 readings with the 
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 from dataclasses import dataclass
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
+from balloongym import records
 from balloongym.sim import rl, station_env
 from balloongym.sim.belief import MeasuredKernel, Readings, read
 from balloongym.sim.cells import keys
+from balloongym.sim.config import TaskConfig
 from balloongym.sim.degrade import error_size
 from balloongym.sim.dynamics import State, clip, distance_km, step
 from balloongym.sim.fidelity import LAUNCH_BAND
@@ -58,9 +62,21 @@ TRAIN_SEED_OFFSET = 100_000  # RLConfig.seed_offset and QR-DQN's: training never
 REWARD_KM = 1000.0
 
 
+def launch_config(task: Task, truth: WindField, seed: int) -> TaskConfig:
+    """The simulator's task settings for launch `seed`: the task's own, starting at the launch's time"""
+    if task.starts == "zero":
+        return task.task
+    return dataclasses.replace(task.task, start_hours=records.start_hours(int(seed), task.episode_hours, np.asarray(truth.hours)))
+
+
+def draw_mission_for(task: Task, truth: WindField, seed: int) -> Mission:
+    """Launch `seed`'s mission, drawn as the sweeps draw it from the seed's key, at the launch's start time"""
+    return draw_mission(launch_config(task, truth, seed), keys(int(seed))[0], truth)[0]
+
+
 def draw_missions(task: Task, truth: WindField, seeds) -> Mission:
-    """The launches (and goals) for these seeds, stacked on a leading axis, drawn as the sweeps draw them"""
-    drawn = [draw_mission(task.task, keys(int(s))[0], truth)[0] for s in seeds]
+    """The launches (and goals) for these seeds, stacked on a leading axis"""
+    drawn = [draw_mission_for(task, truth, s) for s in seeds]
     return jax.tree.map(lambda *xs: jnp.stack(xs), *drawn)
 
 
@@ -199,9 +215,12 @@ class StationEnv:
 
 
 def missions_for(task: Task, wind: Wind, seeds):
-    """The launches for these seeds in the form the task's environment takes"""
+    """The launches for these seeds in the form the task's environment takes, each at its own start time"""
     if task.name == "station_keeping":
-        return station_missions(task.task, wind.truth, seeds)
+        if task.starts == "zero":
+            return station_missions(task.task, wind.truth, seeds)
+        drawn = [station_missions(launch_config(task, wind.truth, s), wind.truth, [s]) for s in seeds]
+        return jax.tree.map(lambda *xs: jnp.concatenate(xs), *drawn)
     return draw_missions(task, wind.truth, seeds)
 
 

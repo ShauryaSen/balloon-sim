@@ -15,11 +15,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from balloongym.env import TRAIN_SEED_OFFSET, StationEnv, draw_missions
+from balloongym.env import TRAIN_SEED_OFFSET, StationEnv, draw_missions, missions_for
 from balloongym.sim import qrdqn, rl
 from balloongym.sim.config import RLConfig
 from balloongym.sim.qrdqn import QRConfig
-from balloongym.sim.qrdqn import missions as station_missions
 from balloongym.tasks import Task
 from balloongym.wind import Wind
 
@@ -45,8 +44,8 @@ def train_qrdqn(task: Task, wind: Wind, config: QRConfig = QRConfig(), seed: int
     if task.name != "station_keeping":
         raise ValueError("QR-DQN is BLE's station-keeping agent")
     env = StationEnv.build(task, wind)
-    train = station_missions(task.task, wind.truth, range(TRAIN_SEED_OFFSET, TRAIN_SEED_OFFSET + train_missions))
-    valid = station_missions(task.task, wind.truth, range(VALIDATION_SEED_OFFSET, VALIDATION_SEED_OFFSET + 64))
+    train = missions_for(task, wind, range(TRAIN_SEED_OFFSET, TRAIN_SEED_OFFSET + train_missions))
+    valid = missions_for(task, wind, range(VALIDATION_SEED_OFFSET, VALIDATION_SEED_OFFSET + 64))
     start, run = qrdqn.make(config, env.config, wind.truth, wind.earlier, train)
     key = jax.random.key(seed)
     carry = start(jax.random.fold_in(key, 0))
