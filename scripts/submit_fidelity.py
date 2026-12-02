@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from balloon_sim.fidelity import cells, error_cells, gap_cells, greedy_cells, reach_cells, readings_cells, readings_on_cells
+from balloon_sim.fidelity import cells, error_cells, gap_cells, ladder_cells, greedy_cells, reach_cells, readings_cells, readings_on_cells
 
 SCRIPT = """#!/bin/bash
 #SBATCH --job-name=fid-{name}
@@ -41,12 +41,12 @@ def main() -> None:
     ask.add_argument("--mem-gb", type=int, default=8)
     ask.add_argument("--minutes", type=int, default=240)
     ask.add_argument("--at-once", type=int, default=200)
-    ask.add_argument("--arm", choices=("sweep", "errors", "readings", "greedy", "readings_on", "reach", "gap"), default="sweep", help="the 2026-11-17 sweep, the errors arm or the readings arm")
+    ask.add_argument("--arm", choices=("sweep", "errors", "readings", "greedy", "readings_on", "reach", "gap", "ladders"), default="sweep", help="the 2026-11-17 sweep, the errors arm or the readings arm")
     ask.add_argument("--after", help="a job id this array waits for (sbatch --dependency=afterok)")
     ask.add_argument("--dry-run", action="store_true")
     a = ask.parse_args()
 
-    todo = {"sweep": cells, "errors": error_cells, "readings": readings_cells, "greedy": greedy_cells, "readings_on": readings_on_cells, "reach": reach_cells, "gap": gap_cells}[a.arm](tuple(a.seeds))
+    todo = {"sweep": cells, "errors": error_cells, "readings": readings_cells, "greedy": greedy_cells, "readings_on": readings_on_cells, "reach": reach_cells, "gap": gap_cells, "ladders": ladder_cells}[a.arm](tuple(a.seeds))
     repo = Path(__file__).resolve().parents[1]
     base = repo / "results" / f"fidelity-{a.name}"
     logs, rows = base / "logs", base / "rows"

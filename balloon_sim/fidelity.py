@@ -201,3 +201,14 @@ GAP_KERNEL = "persistence_scaled@5"
 
 def gap_cells(seeds: tuple[int, ...] = tuple(range(32))) -> list[Cell]:
     return [Cell("mpc", seed, mix, 0.0, 1.0, BASE_HORIZON_HOURS, "gap") for seed in seeds for mix in GAP]
+
+
+def ladder_cells(seeds: tuple[int, ...] = tuple(range(32))) -> list[Cell]:
+    """The base arm cut to what the figures show (2026-12-02): per seed, coast, MPC on the truth, and MPC on each
+    level, frame and grid copy, readings off. For other weeks of wind, where the climb, horizon and shape arms are
+    not rerun"""
+    out: list[Cell] = []
+    for seed in seeds:
+        out.append(Cell("coast", seed, "truth", 0.0, 1.0, BASE_HORIZON_HOURS, "base"))
+        out += [Cell("mpc", seed, copy, 0.0, 1.0, BASE_HORIZON_HOURS, "base") for copy in ("truth",) + LEVELS + FRAMES + GRID]
+    return out
